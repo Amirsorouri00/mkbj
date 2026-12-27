@@ -6,8 +6,10 @@ using Mkbj.Modules.Catalog.Application.Categories.Commands;
 using Mkbj.Modules.Catalog.Application.Categories.Ports.Inbound;
 using Mkbj.Modules.Catalog.Application.Categories.Ports.Outbound;
 using Mkbj.Modules.Catalog.Application.CategoryAttributeAssignments.Ports.Inbound;
+using Mkbj.Modules.Catalog.Application.Common;
 using Mkbj.Modules.Catalog.Application.Products.Domain;
 using Mkbj.Modules.Catalog.Application.Products.Ports.Inbound;
+using Mkbj.Modules.Catalog.Application.Products.Ports.Outbound;
 using Mkbj.Modules.Catalog.QueryApplication.AttributeBlueprints;
 using Mkbj.Modules.Pricing.Application.Fx.Ports.Inbound;
 using Mkbj.Modules.Pricing.Application.Prices.Domain;
@@ -49,21 +51,27 @@ public static class DemoCatalogSeeder
         var attributes = await EnsureCategoryAttributesAsync(services, ct);
         if (attributes.IsFailure) return Result.Failure<SeedSummary>(attributes.Error!);
 
-        await EnsureRatesAsync(services, logger, ct);
+        var refresh = await services.GetRequiredService<IFxRefreshService>().RefreshAsync(ct);
+        if (refresh.IsFailure)
+        {
+            logger.LogWarning(
+                "Could not refresh ECB rates ({Code}); converted prices require a usable exchange rate.",
+                refresh.Error!.Code);
+        }
 
         var publishing = services.GetRequiredService<ICatalogPublishingPort>();
+        var productRepository = services.GetRequiredService<IProductRepository>();
         var prices = services.GetRequiredService<IPricePublishingPort>();
         var storage = services.GetRequiredService<IObjectStorage>();
 
-        // Twelve curated, locally owned catalogue images keep the demo useful offline and avoid
-        // brittle third-party URLs. One category image is staged once and reused by that
-        // category's products; publishing still copies it through the ordinary media port.
-        foreach (var category in DemoCatalogData.Categories)
+        // Stage each bundled image once. The general fixtures share a category image, and
+        // curated products supply their own. Publishing uses the ordinary media port.
+        foreach (var imageName in DemoCatalogData.Products.Select(product => product.ImageName).Distinct())
         {
-            await using var image = OpenSeedImage(category.Root);
+            await using var image = OpenSeedImage(imageName);
             await storage.PutAsync(
                 StorageBuckets.ImportStaging,
-                SeedImageKey(category.Root),
+                SeedImageKey(imageName),
                 image,
                 "image/jpeg",
                 ct);
@@ -75,7 +83,8 @@ public static class DemoCatalogSeeder
 
         foreach (var product in DemoCatalogData.Products)
         {
-            var stagingKey = SeedImageKey(product.Category.Root);
+            var stagingKey = SeedImageKey(product.ImageName);
+            var imageSource = $"{SeedSourceUrl}/{product.Gtin}";
 
             var published = await publishing.UpsertProductAsync(
                 new PublishProductCommand(
@@ -83,9 +92,9 @@ public static class DemoCatalogSeeder
                     [product.Category.Root, product.Category.Child],
                     product.Title,
                     DemoCatalogData.ShortDescription,
-                    null,
+                    product.Description,
                     [new IdentifierInput(ProductIdentifierType.Gtin, product.Gtin, null)],
-                    [new PublishMedia(stagingKey, product.Title, $"{SeedSourceUrl}/{product.Gtin}",
+                    [new PublishMedia(stagingKey, product.Title, imageSource,
                         MediaUsageRights.Allowed, 0)],
                     product.Variants
                         .Select(variant => new PublishVariant(variant.Attributes, null))
@@ -104,6 +113,18 @@ public static class DemoCatalogSeeder
             products++;
             variants += published.Value!.Variants.Count;
 
+            // Publishing matches images by source URL. Refresh the existing seed-owned object
+            // in place so the old photo can be replaced without appending another gallery entry.
+            if (!published.Value.Created)
+            {
+                var existing = await productRepository.GetByIdAsync(published.Value.ProductId, ct);
+                var seedImage = existing?.Media.FirstOrDefault(image =>
+                    string.Equals(image.SourceUrl, imageSource, StringComparison.Ordinal));
+                if (seedImage is not null)
+                    await storage.CopyAsync(StorageBuckets.ImportStaging, stagingKey,
+                        StorageBuckets.CatalogMedia, seedImage.ObjectKey, ct);
+            }
+
             // Variants come back in the order they were sent, so each one's price is the one
             // beside it in the demo data.
             for (var index = 0; index < published.Value.Variants.Count; index++)
@@ -112,7 +133,7 @@ public static class DemoCatalogSeeder
                 var result = await prices.SetReferencePriceAsync(
                     published.Value.Variants[index].VariantId,
                     demoVariant.BaseAmountMinor,
-                    demoVariant.BaseCurrency,
+                    "USD",
                     new PriceProvenance(null, SeedSourceUrl, DateTimeOffset.UtcNow, null, null, null),
                     ct);
 
@@ -123,12 +144,12 @@ public static class DemoCatalogSeeder
         return Result.Success(new SeedSummary(categories.Value, products, variants, priced));
     }
 
-    private static string SeedImageKey(string category) =>
-        $"seed/catalog/{category.ToLowerInvariant()}.jpg";
+    private static string SeedImageKey(string imageName) =>
+        $"seed/catalog/{imageName}.jpg";
 
-    private static Stream OpenSeedImage(string category)
+    private static Stream OpenSeedImage(string imageName)
     {
-        var resource = $"Mkbj.Host.Seeding.Assets.{category.ToLowerInvariant()}.jpg";
+        var resource = $"Mkbj.Host.Seeding.Assets.{imageName}.jpg";
         return typeof(DemoCatalogSeeder).Assembly.GetManifestResourceStream(resource)
                ?? throw new InvalidOperationException($"Seed image resource '{resource}' was not found.");
     }
@@ -142,20 +163,23 @@ public static class DemoCatalogSeeder
     {
         var service = services.GetRequiredService<ICategoryService>();
         var repository = services.GetRequiredService<ICategoryRepository>();
-        var created = 0;
+        var total = 0;
 
-        foreach (var category in DemoCatalogData.Categories)
+        foreach (var group in DemoCatalogData.Categories.GroupBy(category => category.Root))
         {
-            var rootId = await EnsureAsync(service, repository, category.Root, null, ct);
+            var rootId = await EnsureAsync(service, repository, group.Key, null, ct);
             if (rootId.IsFailure) return Result.Failure<int>(rootId.Error!);
+            total++;
 
-            var childId = await EnsureAsync(service, repository, category.Child, rootId.Value, ct);
-            if (childId.IsFailure) return Result.Failure<int>(childId.Error!);
-
-            created += 2;
+            foreach (var category in group)
+            {
+                var childId = await EnsureAsync(service, repository, category.Child, rootId.Value, ct);
+                if (childId.IsFailure) return Result.Failure<int>(childId.Error!);
+                total++;
+            }
         }
 
-        return Result.Success(created);
+        return Result.Success(total);
     }
 
     private static async Task<Result<long>> EnsureAsync(
@@ -170,9 +194,10 @@ public static class DemoCatalogSeeder
         long categoryId;
         if (existing is null)
         {
+            var slugName = CanonicalKey.From(name);
             var slug = parentId is null
-                ? name.ToLowerInvariant()
-                : $"{name.ToLowerInvariant()}-{parentId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+                ? slugName
+                : $"{slugName}-{parentId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
 
             var created = await service.CreateAsync(
                 new CreateCategoryCommand(name, slug, null, parentId, 0), ct);
@@ -217,11 +242,16 @@ public static class DemoCatalogSeeder
             blueprints, blueprintRepository, "Size", ["S", "M", "L"], ct);
         if (size.IsFailure) return Result.Failure(size.Error!);
 
-        foreach (var category in DemoCatalogData.Categories)
+        var rootsWithOptions = DemoCatalogData.Products
+            .Where(product => product.Variants.Any(variant => variant.Attributes.Count > 0))
+            .Select(product => product.Category.Root)
+            .Distinct();
+
+        foreach (var rootName in rootsWithOptions)
         {
-            var root = await categories.FindByCanonicalPathAsync([category.Root], ct);
+            var root = await categories.FindByCanonicalPathAsync([rootName], ct);
             if (root is null)
-                return Result.Failure(new Error("CATEGORY_NOT_FOUND", $"Seed category '{category.Root}' was not found."));
+                return Result.Failure(new Error("CATEGORY_NOT_FOUND", $"Seed category '{rootName}' was not found."));
 
             var current = await assignments.ListByCategoryAsync(root.Id, ct);
             if (current.IsFailure) return Result.Failure(current.Error!);
@@ -262,39 +292,6 @@ public static class DemoCatalogSeeder
             name,
             AttributeBlueprintDataType.Option,
             [.. options.Select(value => new AttributeBlueprintOptionInput(value, null))],
-            ct);
-    }
-
-    /// <summary>
-    /// Fetches live rates, and falls back to the fixture's when offline.
-    /// <para>
-    /// A demo with no exchange rates shows every product unpriced in three of its five
-    /// currencies, which looks like a bug in the shop rather than a machine with no network.
-    /// The fallback batch is named <c>seed-demo</c> so nobody mistakes it for a published one.
-    /// </para>
-    /// </summary>
-    private static async Task EnsureRatesAsync(
-        IServiceProvider services, ILogger logger, CancellationToken ct)
-    {
-        var fx = services.GetRequiredService<IFxRefreshService>();
-
-        var refreshed = await fx.RefreshAsync(ct);
-        if (refreshed.IsSuccess) return;
-
-        logger.LogWarning(
-            "Could not reach the rate provider ({Code}); seeding fixed demo rates instead.",
-            refreshed.Error!.Code);
-
-        await fx.IngestAsync(
-            new FxProviderBatch(
-                "seed-demo",
-                DateOnly.FromDateTime(DateTime.UtcNow),
-                [
-                    new FxQuote("USD", 1.0812m),
-                    new FxQuote("JPY", 163.42m),
-                    new FxQuote("GBP", 0.84215m),
-                    new FxQuote("SGD", 1.4321m),
-                ]),
             ct);
     }
 }

@@ -155,7 +155,7 @@ internal sealed class CartService(
         var sellable = await catalog.GetSellableAsync(variantIds, ct);
         if (sellable.Count == 0) return Result.Success(LivePrices.Empty);
 
-        var quotes = await pricing.QuoteAsync(
+        var quotes = await pricing.QuoteStorefrontAsync(
             [.. sellable.Select(variant => variant.VariantId)], currency, now, ct);
 
         if (quotes.IsFailure) return Result.Failure<LivePrices>(quotes.Error!);

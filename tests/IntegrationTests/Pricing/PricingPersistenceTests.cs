@@ -48,18 +48,21 @@ public sealed class PricingPersistenceTests(PostgresFixture fixture)
     }
 
     [Fact]
-    public async Task Five_Currencies_Are_Seeded_Enabled_With_Two_Minor_Units()
+    public async Task Selling_Currencies_Are_Seeded_Enabled_With_Two_Minor_Units()
     {
         using var factory = fixture.CreateFactory();
 
         var seeded = await InScopeAsync(factory, db =>
             db.Currencies.AsNoTracking()
-                .Where(currency => new[] { "USD", "EUR", "SGD", "AED", "GBP" }.Contains(currency.Code))
+                .Where(currency => new[]
+                {
+                    "AED", "AUD", "CAD", "EUR", "GBP", "IDR", "MYR", "SEK", "SGD", "TRY", "USD",
+                }.Contains(currency.Code))
                 .OrderBy(currency => currency.Code)
                 .ToListAsync(Ct));
 
         seeded.Select(currency => currency.Code)
-            .Should().Equal("AED", "EUR", "GBP", "SGD", "USD");
+            .Should().Equal("AED", "AUD", "CAD", "EUR", "GBP", "IDR", "MYR", "SEK", "SGD", "TRY", "USD");
         seeded.Should().OnlyContain(currency => currency.IsEnabled && currency.MinorUnits == 2);
 
         // The ids are the ISO-4217 numeric codes, so the key carries the currency's own identity.

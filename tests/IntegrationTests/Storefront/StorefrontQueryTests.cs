@@ -1,6 +1,9 @@
 using AwesomeAssertions;
 using Mkbj.IntegrationTests.Support;
 using Mkbj.Modules.Catalog.Adapter.Outbound.Storefront;
+using Mkbj.Modules.Catalog.Application.Products.Domain;
+using Mkbj.Modules.Catalog.Application.Products.Ports.Inbound;
+using Mkbj.Modules.Catalog.QueryApplication.Products;
 using Mkbj.Modules.Catalog.QueryApplication.Storefront;
 using Mkbj.Modules.Pricing.Application.Prices.Ports.Inbound;
 using Microsoft.Extensions.DependencyInjection;
@@ -150,6 +153,39 @@ public sealed class StorefrontQueryTests(PostgresFixture fixture)
         page.Items.Select(card => card.ProductId)
             .Should().BeEquivalentTo([scenario.P1, scenario.P2]);
         page.UsedTypoFallback.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Reviewed_Grocery_Exclusion_Only_Hides_The_Matching_Source_From_The_Storefront()
+    {
+        using var factory = await fixture.CreateFreshDatabaseFactoryAsync();
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var scenario = await StorefrontScenario.CreateAsync(services, Ct);
+        var catalog = services.GetRequiredService<ICatalogAdminService>();
+        const string reviewedBarcode = "0049000040869";
+
+        Succeeded(await catalog.AddIdentifierAsync(scenario.P1,
+            new IdentifierInput(ProductIdentifierType.SourceId, reviewedBarcode, "openfoodfacts.org"),
+            scenario.Staff, Ct));
+        Succeeded(await catalog.AddIdentifierAsync(scenario.P2,
+            new IdentifierInput(ProductIdentifierType.SourceId, reviewedBarcode, "supplier.example"),
+            scenario.Staff, Ct));
+        await services.GetRequiredService<IStorefrontViewRefresher>().RefreshAllAsync(Ct);
+
+        var page = Value(await Queries(scope).GetProductsAsync(Query(scenario.RootCategoryId), Ct));
+        page.Items.Should().ContainSingle().Which.ProductId.Should().Be(scenario.P2);
+
+        var slug = await SlugOfAsync(scope, scenario.P1);
+        var hidden = await Queries(scope).GetProductBySlugAsync(slug, "USD", Ct);
+        hidden.IsFailure.Should().BeTrue();
+        hidden.Error!.Code.Should().Be("NOT_FOUND");
+
+        var admin = services.GetRequiredService<ICatalogAdminQueries>();
+        Value(await admin.GetProductAsync(scenario.P1, Ct)).Status.Should().Be(nameof(ProductStatus.Active));
+        var sellable = services.GetRequiredService<ISellableVariantPort>();
+        (await sellable.GetSellableAsync([scenario.P1Red, scenario.P1Blue], Ct))
+            .Select(variant => variant.VariantId).Should().BeEquivalentTo([scenario.P1Red, scenario.P1Blue]);
     }
 
     [Fact]

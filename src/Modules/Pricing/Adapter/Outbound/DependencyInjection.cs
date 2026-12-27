@@ -42,7 +42,7 @@ public static class DependencyInjection
         services.AddJobHandler<FxRefreshJobHandler, FxRefreshPayload>();
         services.AddRecurringJob(
             JobTypes.FxRefresh,
-            configuration.GetValue("Fx:RefreshInterval", TimeSpan.FromHours(6)));
+            configuration.GetValue("Fx:RefreshInterval", TimeSpan.FromHours(1)));
 
         return services;
     }

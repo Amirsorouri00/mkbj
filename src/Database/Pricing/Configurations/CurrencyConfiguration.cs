@@ -35,7 +35,13 @@ internal sealed class CurrencyConfiguration : IEntityTypeConfiguration<Currency>
             Seed(978, "EUR"),
             Seed(702, "SGD"),
             Seed(784, "AED"),
-            Seed(826, "GBP"));
+            Seed(826, "GBP"),
+            Seed(36, "AUD"),
+            Seed(124, "CAD"),
+            Seed(360, "IDR"),
+            Seed(458, "MYR"),
+            Seed(752, "SEK"),
+            Seed(949, "TRY"));
     }
 
     /// <summary>

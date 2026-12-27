@@ -25,7 +25,7 @@ export default async function ProductPage({ params, searchParams }: Props) {
     const { shopProduct: product } = await shopQuery(ShopProductDocument, { slug, currency });
     return (
       <div className="site-container product-page">
-        <nav aria-label="Breadcrumb" className="breadcrumbs"><Link href="/" prefetch={false}>Home</Link><ChevronRight aria-hidden="true" />{product.breadcrumb.map((crumb) => <span key={crumb.categoryId}><Link href={`/products?currency=${currency}&categoryId=${crumb.categoryId}`} prefetch={false}>{crumb.name}</Link><ChevronRight aria-hidden="true" /></span>)}<span aria-current="page">{product.title}</span></nav>
+        <nav aria-label="Breadcrumb" className="breadcrumbs"><Link href={`/?currency=${currency}`} prefetch={false}>Home</Link><ChevronRight aria-hidden="true" />{product.breadcrumb.map((crumb) => <span key={crumb.categoryId}><Link href={`/products?currency=${currency}&categoryId=${crumb.categoryId}`} prefetch={false}>{crumb.name}</Link><ChevronRight aria-hidden="true" /></span>)}<span aria-current="page">{product.title}</span></nav>
         <div className="product-detail-grid">
           <section aria-label="Product images" className="product-gallery">
             {product.imageUrls.length ? product.imageUrls.map((url, index) => <div className={index === 0 ? 'gallery-image gallery-image--primary' : 'gallery-image'} key={url}><Image alt={index === 0 ? product.title : `${product.title}, view ${index + 1}`} height={900} priority={index === 0} sizes="(max-width: 900px) 100vw, 55vw" src={url} unoptimized width={900} /></div>) : <div className="gallery-empty"><ImageIcon aria-hidden="true" /><span>Image coming soon</span></div>}

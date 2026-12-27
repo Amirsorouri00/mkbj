@@ -77,7 +77,7 @@ internal sealed class CheckoutService(
         var sellable = await catalog.GetSellableAsync(variantIds, ct);
         var sellableById = sellable.ToDictionary(variant => variant.VariantId);
 
-        var quotes = await pricing.QuoteAsync(
+        var quotes = await pricing.QuoteStorefrontAsync(
             [.. sellableById.Keys], cart.Currency, now, ct);
 
         if (quotes.IsFailure) return Result.Failure<CheckoutOutcome>(quotes.Error!);

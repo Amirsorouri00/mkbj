@@ -12,5 +12,6 @@ public sealed class FxAgeOptions
 {
     public const string SectionName = "Fx";
 
-    public TimeSpan MaxRateAge { get; init; } = TimeSpan.FromHours(72);
+    // The ECB can go five days between publications over a four-day market closure.
+    public TimeSpan MaxRateAge { get; init; } = TimeSpan.FromDays(6);
 }

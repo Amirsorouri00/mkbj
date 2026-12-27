@@ -12,9 +12,19 @@ public sealed class PriceQuoteService(
     FxBookLoader books,
     IPricingChangeNotifier notifier) : IPriceQuotePort
 {
-    public async Task<Result<IReadOnlyDictionary<long, PriceQuote>>> QuoteAsync(
+    public Task<Result<IReadOnlyDictionary<long, PriceQuote>>> QuoteAsync(
         IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        QuoteAsync(variantIds, currency, now, storefront: false, ct);
+
+    public Task<Result<IReadOnlyDictionary<long, PriceQuote>>> QuoteStorefrontAsync(
+        IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
+        CancellationToken ct = default) =>
+        QuoteAsync(variantIds, currency, now, storefront: true, ct);
+
+    private async Task<Result<IReadOnlyDictionary<long, PriceQuote>>> QuoteAsync(
+        IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
+        bool storefront, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(variantIds);
 
@@ -30,13 +40,14 @@ public sealed class PriceQuoteService(
 
         // The book is resolved from, not re-read: quoting a page of variants asks the same few
         // pairs over and over, and each answer has to be the same one.
+        Result<FxResolution> ResolveRate(string from, string to) =>
+            FxRateResolver.Resolve(book, from, to, now);
+
         foreach (var price in await prices.GetByVariantIdsAsync(variantIds, ct))
         {
-            var quote = PriceResolver.Resolve(
-                price,
-                enabled.Value!,
-                (from, to) => FxRateResolver.Resolve(book, from, to, now),
-                out _);
+            var quote = storefront
+                ? PriceResolver.ResolveStorefront(price, enabled.Value!, ResolveRate, out _)
+                : PriceResolver.Resolve(price, enabled.Value!, ResolveRate, out _);
 
             // Unquotable variants are dropped, not reported. See IPriceQuotePort.
             if (quote is not null) quotes[price.VariantId] = quote;

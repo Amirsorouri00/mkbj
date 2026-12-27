@@ -179,6 +179,10 @@ internal sealed class SalesWorld
             ]));
         }
 
+        public Task<Result<IReadOnlyList<SalesPriceQuote>>> QuoteStorefrontAsync(
+            IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
+            CancellationToken ct = default) => QuoteAsync(variantIds, currency, now, ct);
+
         public Task<Result<SalesUsdConversion>> ToUsdAsync(
             long amountMinor, string currency, DateTimeOffset now, CancellationToken ct = default) =>
             Task.FromResult(Result.Success(new SalesUsdConversion(UsdOverride ?? amountMinor)));

@@ -15,7 +15,7 @@ public sealed class FxRefreshJobHandler(IFxRefreshService refresh) : IJobHandler
     /// <summary>
     /// Five minutes. The ECB publishes once a day around 16:00 CET, so a failure is almost always
     /// a transient network problem rather than an absent file — long enough not to hammer them,
-    /// short enough that a six-hourly schedule is not missed over a blip.
+    /// short enough that an hourly schedule is not missed over a blip.
     /// </summary>
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(5);
 

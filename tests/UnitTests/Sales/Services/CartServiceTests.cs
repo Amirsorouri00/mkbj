@@ -157,10 +157,15 @@ public sealed class CartServiceTests
 
         public Task<Result<IReadOnlyList<SalesPriceQuote>>> QuoteAsync(
             IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
+            CancellationToken ct = default) =>
+            _inner.QuoteAsync(variantIds, currency, now, ct);
+
+        public Task<Result<IReadOnlyList<SalesPriceQuote>>> QuoteStorefrontAsync(
+            IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
             CancellationToken ct = default)
         {
             LastCurrency = currency;
-            return _inner.QuoteAsync(variantIds, currency, now, ct);
+            return _inner.QuoteStorefrontAsync(variantIds, currency, now, ct);
         }
 
         public Task<Result<SalesUsdConversion>> ToUsdAsync(

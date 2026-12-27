@@ -3,7 +3,7 @@
 import { LockKeyhole } from 'lucide-react';
 import { useShopAuth } from '@/auth/shop-auth-provider';
 
-export function AuthGate({ children, title, returnTo }: { children: React.ReactNode; title: string; returnTo: string }) {
+export function AuthGate({ children, title, returnTo }: { children: React.ReactNode; title: string; returnTo?: string }) {
   const auth = useShopAuth();
   if (!auth.ready) return <div className="account-state" role="status">Checking your account…</div>;
   if (auth.authenticated) return children;

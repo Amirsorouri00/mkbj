@@ -1,6 +1,6 @@
 'use client';
 
-import { ShopCartDocument, ShopCheckoutDocument, ShopRemoveCartLineDocument, ShopUpdateCartLineDocument, type ShopCartFieldsFragment } from '@mkbj/api-graphql';
+import { ShopCartDocument, ShopCheckoutDocument, ShopRemoveCartLineDocument, ShopSetCartCurrencyDocument, ShopUpdateCartLineDocument, type ShopCartFieldsFragment } from '@mkbj/api-graphql';
 import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
@@ -11,7 +11,7 @@ import { formatMoney } from '@/lib/money';
 
 export default function CartPage() {
   const auth = useShopAuth();
-  return <div className="site-container account-page"><AuthGate returnTo="/cart" title="Sign in to view your cart"><CartContent getToken={auth.getToken} /></AuthGate></div>;
+  return <div className="site-container account-page"><AuthGate title="Sign in to view your cart"><CartContent getToken={auth.getToken} /></AuthGate></div>;
 }
 
 function CartContent({ getToken }: { getToken: () => Promise<string | null> }) {
@@ -23,7 +23,18 @@ function CartContent({ getToken }: { getToken: () => Promise<string | null> }) {
     setLoading(true); setError(null);
     const token = await getToken();
     if (!token) { setError('Your session ended. Please sign in again.'); setLoading(false); return; }
-    try { setCart((await shopClientRequest(ShopCartDocument, {}, token)).cart); }
+    try {
+      const { cart: current } = await shopClientRequest(ShopCartDocument, {}, token);
+      const currency = new URLSearchParams(window.location.search).get('currency')?.toUpperCase();
+      if (currency && /^[A-Z]{3}$/.test(currency) && currency !== current.currency) {
+        const { setCartCurrency } = await shopClientRequest(ShopSetCartCurrencyDocument, {
+          input: { currency },
+        }, token);
+        setCart(setCartCurrency);
+      } else {
+        setCart(current);
+      }
+    }
     catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not load your cart.'); }
     finally { setLoading(false); }
   }, [getToken]);

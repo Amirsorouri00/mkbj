@@ -6,18 +6,16 @@ public sealed record DemoCategory(string Root, string Child);
 
 public sealed record DemoVariant(
     IReadOnlyDictionary<string, string> Attributes,
-    long BaseAmountMinor,
-    string BaseCurrency);
+    long BaseAmountMinor);
 
 public sealed record DemoProduct(
     string Title,
     string Brand,
     DemoCategory Category,
     string Gtin,
-    byte Red,
-    byte Green,
-    byte Blue,
-    IReadOnlyList<DemoVariant> Variants);
+    string ImageName,
+    IReadOnlyList<DemoVariant> Variants,
+    string? Description = null);
 
 /// <summary>
 /// A fictitious catalogue, generated once and identically on every run.
@@ -75,8 +73,18 @@ public static class DemoCatalogData
 
     private static readonly Lazy<IReadOnlyList<DemoProduct>> LazyProducts = new(Build);
 
+    private static readonly DemoCategory TShirts = new("Clothing", "T-shirts");
+    private static readonly DemoCategory Hoodies = new("Clothing", "Hoodies");
+    private static readonly DemoCategory PoloShirts = new("Clothing", "Polo Shirts");
+    private static readonly DemoCategory Overshirts = new("Clothing", "Overshirts");
+    private static readonly DemoCategory Perfumes = new("Fragrance", "Eau de Parfum");
+    private static readonly DemoCategory Colognes = new("Fragrance", "Eau de Cologne");
+
     public static IReadOnlyList<DemoCategory> Categories { get; } =
-        RootNames.Select((root, index) => new DemoCategory(root, ChildNames[index])).ToList();
+    [
+        .. RootNames.Select((root, index) => new DemoCategory(root, ChildNames[index])),
+        TShirts, Hoodies, PoloShirts, Overshirts, Perfumes, Colognes,
+    ];
 
     public static IReadOnlyList<DemoProduct> Products => LazyProducts.Value;
 
@@ -86,7 +94,7 @@ public static class DemoCatalogData
         var products = new List<DemoProduct>();
         var gtinSequence = 1L;
 
-        for (var categoryIndex = 0; categoryIndex < Categories.Count; categoryIndex++)
+        for (var categoryIndex = 0; categoryIndex < RootNames.Length; categoryIndex++)
         {
             var category = Categories[categoryIndex];
 
@@ -97,25 +105,52 @@ public static class DemoCatalogData
 
             for (var n = 0; n < 10; n++)
             {
-                products.Add(Product(random, category, categoryIndex, n, ref gtinSequence, variantCount: 3));
+                products.Add(Product(random, category, n, ref gtinSequence, variantCount: 3));
             }
 
             for (var n = 0; n < singles; n++)
             {
-                products.Add(Product(random, category, categoryIndex, 10 + n, ref gtinSequence, variantCount: 1));
+                products.Add(Product(random, category, 10 + n, ref gtinSequence, variantCount: 1));
             }
         }
+
+        // Fixed identities keep these products stable when the display order or copy changes.
+        products.AddRange(
+        [
+            StudioProduct(161, TShirts, "Willow", "Heavyweight Cotton T-shirt", "clothing",
+                2400, sized: true),
+            StudioProduct(162, Perfumes, "Lumen", "Amber Veil Eau de Parfum 50 mL", "amber-veil",
+                6800, description: "A warm amber accord with vanilla and dry woods in a 50 mL spray bottle."),
+            StudioProduct(163, Perfumes, "Lumen", "Rose Sillage Eau de Parfum 50 mL", "rose-sillage",
+                6400, description: "A soft rose and peony accord with a clean musk finish. 50 mL spray."),
+            StudioProduct(164, Perfumes, "Fathom", "Cedar Noir Eau de Parfum 75 mL", "cedar-noir",
+                8900, description: "Dry cedar, black pepper and a resinous base in a 75 mL spray bottle."),
+            StudioProduct(165, Colognes, "Fathom", "Citrus Coast Eau de Cologne 100 mL", "citrus-coast",
+                3900, description: "Bright lemon peel and bergamot over a light cedar base. 100 mL bottle."),
+            StudioProduct(166, Colognes, "Fathom", "Vetiver Splash Eau de Cologne 100 mL", "vetiver-splash",
+                4200, description: "Green vetiver with a crisp lime opening and a dry finish. 100 mL bottle."),
+            StudioProduct(167, Colognes, "Lumen", "Neroli Mist Eau de Cologne 100 mL", "neroli-mist",
+                4400, description: "Neroli and orange blossom with a fresh petitgrain finish. 100 mL bottle."),
+            StudioProduct(168, Hoodies, "Northwind", "Heavyweight Fleece Hoodie", "northwind-hoodie",
+                5900, sized: true,
+                description: "A navy pullover with brushed fleece, a kangaroo pocket and a Northwind chest mark."),
+            StudioProduct(169, PoloShirts, "Summit", "Cotton Piqué Polo", "summit-polo",
+                3800, sized: true,
+                description: "A forest-green cotton piqué polo with a two-button placket and embroidered Summit mark."),
+            StudioProduct(170, Overshirts, "Willow", "Twill Overshirt", "willow-overshirt",
+                7200, sized: true,
+                description: "A sand-colored twill overshirt with two chest pockets and a woven Willow label."),
+        ]);
 
         PinPriceExtremes(products);
         return products;
     }
 
     private static DemoProduct Product(
-        Random random, DemoCategory category, int categoryIndex, int ordinal,
+        Random random, DemoCategory category, int ordinal,
         ref long gtinSequence, int variantCount)
     {
         var brand = $"Demo {BrandWords[random.Next(BrandWords.Length)]}";
-        var currency = CurrencyFor(ordinal);
 
         // Sizes or colours, never both: a demo variant axis exists to show that variants work,
         // and two axes would make the signature harder to read than the feature it demonstrates.
@@ -134,7 +169,7 @@ public static class DemoCatalogData
                     [useSize ? "size" : "colour"] = useSize ? Sizes[index] : Colours[index],
                 };
 
-            variants.Add(new DemoVariant(attributes, LogUniformPrice(random), currency));
+            variants.Add(new DemoVariant(attributes, LogUniformPrice(random)));
         }
 
         var gtin = Gtin(gtinSequence++);
@@ -144,22 +179,22 @@ public static class DemoCatalogData
             brand,
             category,
             gtin,
-            Red: (byte)(40 + (categoryIndex * 17 % 180)),
-            Green: (byte)(60 + (ordinal * 13 % 180)),
-            Blue: (byte)(80 + ((categoryIndex + ordinal) * 7 % 160)),
+            category.Root.ToLowerInvariant(),
             variants);
     }
 
-    /// <summary>
-    /// Base currency by position: every 5th product euros, every 7th Singapore dollars, every
-    /// 11th sterling, everything else US dollars. Precedence in that order, so the mix is fixed
-    /// rather than depending on how the conditions happen to be written.
-    /// </summary>
-    private static string CurrencyFor(int ordinal) =>
-        (ordinal + 1) % 5 == 0 ? "EUR"
-        : (ordinal + 1) % 7 == 0 ? "SGD"
-        : (ordinal + 1) % 11 == 0 ? "GBP"
-        : "USD";
+    private static DemoProduct StudioProduct(
+        long sequence, DemoCategory category, string brand, string title, string imageName,
+        long price, bool sized = false, string? description = null)
+    {
+        IReadOnlyList<DemoVariant> variants = sized
+            ? Sizes.Select(size => new DemoVariant(
+                new Dictionary<string, string> { ["size"] = size }, price)).ToList()
+            : [new DemoVariant(new Dictionary<string, string>(), price)];
+
+        return new DemoProduct(
+            $"{TitlePrefix}{title}", $"Demo {brand}", category, Gtin(sequence), imageName, variants, description);
+    }
 
     /// <summary>
     /// Log-uniform, not uniform: a uniform draw over four orders of magnitude puts almost every
@@ -192,7 +227,7 @@ public static class DemoCatalogData
 
         var product = products[index];
         var variants = product.Variants.ToList();
-        variants[0] = variants[0] with { BaseAmountMinor = amountMinor, BaseCurrency = "USD" };
+        variants[0] = variants[0] with { BaseAmountMinor = amountMinor };
         products[index] = product with { Variants = variants };
     }
 

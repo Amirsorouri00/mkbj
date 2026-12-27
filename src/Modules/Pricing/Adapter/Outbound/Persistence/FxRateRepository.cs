@@ -9,6 +9,8 @@ internal sealed class FxRateRepository(MkbjDbContext db) : IFxRateRepository
 {
     public async Task<IReadOnlyList<FxRate>> GetLatestPerPairAsync(CancellationToken ct = default) =>
         await db.FxRates.AsNoTracking()
+            // Existing demo observations remain readable by ID for historical quotes.
+            .Where(rate => rate.Provider != "seed-demo")
             .GroupBy(rate => new { rate.Base, rate.Quote })
             .Select(pair => pair.OrderByDescending(rate => rate.FetchedAt).First())
             .ToListAsync(ct);

@@ -20,13 +20,14 @@ import { ErrorState } from '../../components/feedback';
 import { formatMinorMoney, isMoneyText, minorToAmount } from './money';
 
 type Variant = ProductDetailFieldsFragment['variants'][number];
+const defaultBaseCurrency = 'USD';
 
 export function ProductPricingSection({ variants }: { variants: ProductDetailFieldsFragment['variants'] }) {
   const { token } = useAuth();
   const queryClient = useQueryClient();
   const [variantId, setVariantId] = useState(variants[0]?.id ?? '');
   const [baseAmount, setBaseAmount] = useState('');
-  const [baseCurrency, setBaseCurrency] = useState('SGD');
+  const [baseCurrency, setBaseCurrency] = useState(defaultBaseCurrency);
   const [overrideAmount, setOverrideAmount] = useState('');
   const [overrideCurrency, setOverrideCurrency] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +44,10 @@ export function ProductPricingSection({ variants }: { variants: ProductDetailFie
     if (price.data) {
       setBaseAmount(minorToAmount(price.data.adminVariantPrice.baseAmountMinor));
       setBaseCurrency(price.data.adminVariantPrice.baseCurrency);
-    } else if (missing) setBaseAmount('');
+    } else if (missing) {
+      setBaseAmount('');
+      setBaseCurrency(defaultBaseCurrency);
+    }
   }, [missing, price.data]);
   useEffect(() => {
     const enabled = currencies.data?.adminCurrencies.filter((currency) => currency.isEnabled) ?? [];

@@ -5,8 +5,7 @@ namespace Mkbj.Modules.Pricing.Application.Fx.Ports.Outbound;
 public interface IFxRateRepository
 {
     /// <summary>
-    /// The most recently fetched rate for each pair. Pricing needs one row per pair and does not
-    /// care which provider or day it came from; the table keeps every row it ever had.
+    /// The most recently fetched usable rate for each pair, excluding historical demo fixtures.
     /// </summary>
     Task<IReadOnlyList<FxRate>> GetLatestPerPairAsync(CancellationToken ct = default);
 

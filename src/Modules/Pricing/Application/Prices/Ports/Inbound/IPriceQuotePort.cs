@@ -26,6 +26,11 @@ public interface IPriceQuotePort
         IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
         CancellationToken ct = default);
 
+    /// <summary>Quotes the storefront prices using the displayed USD amount for automatic conversion.</summary>
+    Task<Result<IReadOnlyDictionary<long, PriceQuote>>> QuoteStorefrontAsync(
+        IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
+        CancellationToken ct = default);
+
     /// <summary>
     /// The pricing version these quotes were computed against, so a cart holding an older number
     /// knows its prices may have moved.

@@ -2,6 +2,7 @@ using AuthorizationService.Implementation.Persistence;
 using Mkbj.Core.Application;
 using Mkbj.Database;
 using Mkbj.Host.Seeding;
+using Mkbj.Modules.Catalog.Adapter.Outbound.Storefront;
 using Mkbj.Outcomes.Extensions;
 using Microsoft.EntityFrameworkCore;
 
@@ -37,6 +38,7 @@ public static class HostCommands
     {
         if (args.Contains("--migrate")) return await MigrateAsync(app);
         if (args.Contains("--seed")) return await SeedAsync(app);
+        if (args.Contains("--curate-demo-groceries")) return await CurateDemoGroceriesAsync(app);
 
         return null;
     }
@@ -59,6 +61,22 @@ public static class HostCommands
             await authorizationDb.Database.MigrateAsync();
 
         Console.WriteLine(ProgramMessages.MigrateDone);
+        return 0;
+    }
+
+    private static async Task<int> CurateDemoGroceriesAsync(WebApplication app)
+    {
+        var allowed = DemoSeedGuard.EnsureAllowed(app.Environment);
+        if (allowed.IsFailure)
+        {
+            Console.Error.WriteLine(allowed.Error!.Message);
+            return 2;
+        }
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var ct = app.Lifetime.ApplicationStopping;
+        await scope.ServiceProvider.GetRequiredService<GroceryPackshotSeeder>().SeedAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<IStorefrontViewRefresher>().RefreshAllAsync(ct);
         return 0;
     }
 

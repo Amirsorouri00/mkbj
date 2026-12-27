@@ -24,12 +24,13 @@ public sealed class ResolvedRateProjectionService(
             await policy.GetFxMaxRateAgeAsync(ct));
 
         var rows = new List<ResolvedRateRow>();
+        // USD is needed to price imported items even if it is hidden as a selling currency.
+        var destinations = all.Where(currency => currency.IsEnabled || currency.Code == "USD").ToList();
 
         foreach (var from in all)
         {
-            // Every currency is a possible base — a price may have been collected in a currency
-            // the seller no longer offers — but only enabled ones are worth quoting into.
-            foreach (var to in all.Where(candidate => candidate.IsEnabled))
+            // A price may have been collected in a currency the seller no longer offers.
+            foreach (var to in destinations)
             {
                 if (string.Equals(from.Code, to.Code, StringComparison.Ordinal)) continue;
 

@@ -52,6 +52,10 @@ public interface ISalesPricingGateway
         IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
         CancellationToken ct = default);
 
+    Task<Result<IReadOnlyList<SalesPriceQuote>>> QuoteStorefrontAsync(
+        IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
+        CancellationToken ct = default);
+
     /// <summary>
     /// The amount in US dollars, for checking against limits written in dollars.
     /// </summary>

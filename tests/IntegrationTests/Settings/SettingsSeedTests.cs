@@ -27,7 +27,7 @@ public sealed class SettingsSeedTests(PostgresFixture fixture)
         var port = scope.ServiceProvider.GetRequiredService<ISettingsPort>();
 
         (await port.GetCommerceLimitsAsync()).Should().Be(
-            new CommerceLimitsSnapshot(1_000, 100_000_000, 100, 8000, 200, TimeSpan.FromHours(72)));
+            new CommerceLimitsSnapshot(1_000, 100_000_000, 100, 8000, 200, TimeSpan.FromDays(6)));
 
         var seller = await port.GetSellerAsync();
         seller.GstRegistered.Should().BeFalse();

@@ -1302,6 +1302,48 @@ namespace Mkbj.Database.Migrations
                             Code = "GBP",
                             IsEnabled = true,
                             MinorUnits = 2
+                        },
+                        new
+                        {
+                            Id = 36L,
+                            Code = "AUD",
+                            IsEnabled = true,
+                            MinorUnits = 2
+                        },
+                        new
+                        {
+                            Id = 124L,
+                            Code = "CAD",
+                            IsEnabled = true,
+                            MinorUnits = 2
+                        },
+                        new
+                        {
+                            Id = 360L,
+                            Code = "IDR",
+                            IsEnabled = true,
+                            MinorUnits = 2
+                        },
+                        new
+                        {
+                            Id = 458L,
+                            Code = "MYR",
+                            IsEnabled = true,
+                            MinorUnits = 2
+                        },
+                        new
+                        {
+                            Id = 752L,
+                            Code = "SEK",
+                            IsEnabled = true,
+                            MinorUnits = 2
+                        },
+                        new
+                        {
+                            Id = 949L,
+                            Code = "TRY",
+                            IsEnabled = true,
+                            MinorUnits = 2
                         });
                 });
 

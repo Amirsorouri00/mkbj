@@ -82,10 +82,10 @@ public sealed class PlaceholderPngTests
 public sealed class DemoCatalogDataTests
 {
     [Fact]
-    public void Demo_Data_Has_400_Variants_In_12_Categories_Spanning_50_To_5000000_Minor()
+    public void Demo_Data_Has_418_Variants_In_18_Category_Paths_Spanning_50_To_5000000_Minor()
     {
-        DemoCatalogData.Categories.Should().HaveCount(12);
-        DemoCatalogData.Products.SelectMany(product => product.Variants).Should().HaveCount(400);
+        DemoCatalogData.Categories.Should().HaveCount(18);
+        DemoCatalogData.Products.SelectMany(product => product.Variants).Should().HaveCount(418);
 
         var prices = DemoCatalogData.Products
             .SelectMany(product => product.Variants)
@@ -158,18 +158,5 @@ public sealed class DemoCatalogDataTests
         // Log-uniform is what keeps the cheap end — where rounding and the band are most
         // fragile — actually represented.
         prices.Count(price => price < 10_000).Should().BeGreaterThan(prices.Count / 5);
-    }
-
-    [Fact]
-    public void Base_Currencies_Are_Mixed()
-    {
-        var currencies = DemoCatalogData.Products
-            .SelectMany(product => product.Variants)
-            .Select(variant => variant.BaseCurrency)
-            .Distinct()
-            .ToList();
-
-        currencies.Should().Contain(["USD", "EUR", "SGD", "GBP"],
-            "a demo priced entirely in one currency would exercise no conversion at all");
     }
 }

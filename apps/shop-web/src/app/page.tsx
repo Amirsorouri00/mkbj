@@ -1,4 +1,4 @@
-import { ShopHomeDocument } from '@mkbj/api-graphql';
+import { ShopHomeDocument, type ShopProductCardFieldsFragment } from '@mkbj/api-graphql';
 import { ArrowRight, BadgeCheck, CreditCard, RefreshCcw, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { CategoryCard } from '@/components/category-card';
@@ -20,12 +20,27 @@ export default async function HomePage({
 
     try {
         const { shopHome: home } = await shopQuery(ShopHomeDocument, { currency });
+        const featured = home.newArrivals[0];
+        const shownProductIds = new Set(featured ? [featured.productId] : []);
+        const unseenProducts = (products: readonly ShopProductCardFieldsFragment[]) =>
+            products.filter(({ productId }) => {
+                if (shownProductIds.has(productId)) return false;
+                shownProductIds.add(productId);
+                return true;
+            });
+        const newArrivals = unseenProducts(home.newArrivals);
+        const bestSellers = unseenProducts(home.bestSellers);
+        const categorySections = home.categorySections.map((section) => ({
+            ...section,
+            products: unseenProducts(section.products),
+        }));
+
         return (
             <>
                 <CommerceHero
                     categoryCount={home.featuredCategories.length}
                     currency={currency}
-                    featured={home.newArrivals[0]}
+                    featured={featured}
                 />
 
                 <section className="store-benefits" aria-label="Why shop with MKBJ">
@@ -76,23 +91,21 @@ export default async function HomePage({
                     eyebrow="Just added"
                     href={`/products?currency=${currency}&sort=NEWEST`}
                     priority
-                    products={home.newArrivals}
+                    products={newArrivals}
                     subtitle="Fresh catalogue additions, ready to compare."
                     title="New arrivals"
                 />
 
-                {home.bestSellers.length > 0 && (
-                    <ProductRail
-                        currency={currency}
-                        eyebrow="Trending"
-                        href={`/products?currency=${currency}&sort=POPULAR`}
-                        products={home.bestSellers}
-                        subtitle="Products customers are choosing now."
-                        title="Popular right now"
-                    />
-                )}
+                <ProductRail
+                    currency={currency}
+                    eyebrow="Trending"
+                    href={`/products?currency=${currency}&sort=POPULAR`}
+                    products={bestSellers}
+                    subtitle="Products customers are choosing now."
+                    title="Popular right now"
+                />
 
-                {home.categorySections.map((section) => (
+                {categorySections.map((section) => (
                     <ProductRail
                         currency={currency}
                         eyebrow="Explore the department"

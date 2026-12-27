@@ -351,11 +351,14 @@
     .category-nav__inner {
         min-height: 48px;
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: clamp(1rem, 2.2vw, 2rem);
-        overflow: hidden;
+        column-gap: clamp(1rem, 2.2vw, 2rem);
     }
     .category-nav a {
+        display: inline-flex;
+        min-height: 44px;
+        align-items: center;
         flex: 0 0 auto;
         font-size: 0.9rem;
         font-weight: 700;
@@ -1696,6 +1699,8 @@
         position: absolute;
         top: 100%;
         width: 100%;
+        max-height: 55dvh;
+        overflow-y: auto;
         background: var(--shop-charcoal);
         box-shadow: var(--shop-shadow-md);
     }

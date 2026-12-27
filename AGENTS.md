@@ -208,7 +208,8 @@ defaulting.
 | `Minio__AccessKey` / `Minio__SecretKey` | Yes | The application's own MinIO user, never the root account. |
 | `Jobs__Mode` | No | `InProcess` (default), `WorkerOnly`, `Disabled`. Production runs the API Disabled and one worker. |
 | `ApiKeys__Pepper` | Yes | Mixed into every partner key hash. Rotating it invalidates every issued key. |
-| `Fx__MaxRateAge` | No | Default 72 h. How stale an FX rate may be before pricing refuses it. Read by Settings and Pricing from the one key, never stored. |
+| `Fx__MaxRateAge` | No | Default 6 days to cover ECB market closures. Shared by Settings and Pricing. |
+| `Fx__RefreshInterval` | No | Default 1 hour. The worker checks for new official ECB rates. |
 | `Keycloak__InternalUrl` / `Keycloak__ExternalUrl` | Yes | Container address and public address. |
 | `Brave__ApiKey` / `Anthropic__ApiKey` | No | Catalog discovery and enrichment; each feature disables itself when absent. |
 | `RateLimiting__AnonymousPermitPerMinute` | No | Default 100, per IP, for callers with no partner key. A partner is limited by its own `rate_limit_per_minute` instead, read from the claim the key handler mints. In-process. |

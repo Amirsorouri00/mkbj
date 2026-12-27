@@ -176,6 +176,10 @@ public sealed class GatewayMappingTests
                 }));
         }
 
+        public Task<Result<IReadOnlyDictionary<long, PriceQuote>>> QuoteStorefrontAsync(
+            IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
+            CancellationToken ct = default) => QuoteAsync(variantIds, currency, now, ct);
+
         public Task<long> GetVersionAsync(CancellationToken ct = default) => Task.FromResult(1L);
     }
 

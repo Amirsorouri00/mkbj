@@ -74,9 +74,10 @@ builder.Services.AddObjectStorage(builder.Configuration);
 builder.Services.AddJobs(builder.Configuration);
 builder.Services.AddAudit();
 
-// Demo data, run only by --seed, which refuses in Production. Registering it is harmless: a
-// serving process never calls a seeder.
+// The demo seed commands refuse to run in Production.
 builder.Services.AddScoped<IDataSeeder, DemoCatalogDataSeeder>();
+builder.Services.AddScoped<GroceryPackshotSeeder>();
+builder.Services.AddScoped<IDataSeeder>(services => services.GetRequiredService<GroceryPackshotSeeder>());
 builder.Services.AddAuthorizationSystem(builder.Configuration);
 // AddGraphQLServer is invoked by independent modules. Apply the shared recursive-field limit
 // after the final registration so a module cannot restore Hot Chocolate's lower default.

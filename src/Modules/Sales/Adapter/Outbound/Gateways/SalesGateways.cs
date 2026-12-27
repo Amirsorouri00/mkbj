@@ -42,14 +42,19 @@ internal sealed class SalesPricingGateway(
 {
     public async Task<Result<IReadOnlyList<SalesPriceQuote>>> QuoteAsync(
         IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
-        CancellationToken ct = default)
-    {
-        var quoted = await quotes.QuoteAsync(variantIds, currency, now, ct);
-        if (quoted.IsFailure) return Result.Failure<IReadOnlyList<SalesPriceQuote>>(quoted.Error!);
+        CancellationToken ct = default) =>
+        MapQuotes(await quotes.QuoteAsync(variantIds, currency, now, ct));
 
-        return Result.Success<IReadOnlyList<SalesPriceQuote>>(
-            [.. quoted.Value!.Values.Select(Map)]);
-    }
+    public async Task<Result<IReadOnlyList<SalesPriceQuote>>> QuoteStorefrontAsync(
+        IReadOnlyCollection<long> variantIds, string currency, DateTimeOffset now,
+        CancellationToken ct = default) =>
+        MapQuotes(await quotes.QuoteStorefrontAsync(variantIds, currency, now, ct));
+
+    private static Result<IReadOnlyList<SalesPriceQuote>> MapQuotes(
+        Result<IReadOnlyDictionary<long, PriceQuote>> quoted) =>
+        quoted.IsFailure
+            ? Result.Failure<IReadOnlyList<SalesPriceQuote>>(quoted.Error!)
+            : Result.Success<IReadOnlyList<SalesPriceQuote>>([.. quoted.Value!.Values.Select(Map)]);
 
     public async Task<Result<SalesUsdConversion>> ToUsdAsync(
         long amountMinor, string currency, DateTimeOffset now, CancellationToken ct = default)
@@ -81,7 +86,7 @@ internal sealed class SalesPricingGateway(
             quote.Fx?.FxOverrideId,
             quote.Fx?.RateAt,
             quote.Fx?.Provenance,
-            BaseAmountMinor: quote.ReferenceMinor,
+            BaseAmountMinor: quote.ConversionBaseMinor ?? quote.ReferenceMinor,
             BaseCurrency: quote.Fx?.Base ?? quote.Currency));
 
     private static LinePriceSource MapSource(PriceSource source) => source switch

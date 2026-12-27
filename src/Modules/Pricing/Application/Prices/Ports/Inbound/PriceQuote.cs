@@ -53,4 +53,8 @@ public sealed record PriceQuote(
     long LoMinor,
     long HiMinor,
     PriceSource Source,
-    FxSnapshot? Fx);
+    FxSnapshot? Fx)
+{
+    /// <summary>The amount in the FX snapshot's base currency before conversion.</summary>
+    public long? ConversionBaseMinor { get; init; }
+}

@@ -17,9 +17,9 @@ namespace Mkbj.Database.Catalog.Views;
 /// <c>ACCESS EXCLUSIVE</c> lock and the shop would stall behind it.
 /// </para>
 /// <para>
-/// Prices are computed here the same way <c>PriceResolver</c> computes them in C# — override,
-/// then base-currency match, then conversion rounded by <c>pricing.round_half_even</c>. Postgres'
-/// own <c>round()</c> is half-away-from-zero and would drift a cent away from the quote.
+/// Prices follow <c>PriceResolver.ResolveStorefront</c>: an explicit price for the selected currency
+/// takes precedence, otherwise the conversion starts from the same rounded USD price shown to buyers.
+/// Each conversion uses <c>pricing.round_half_even</c> to match the live quote.
 /// <c>StorefrontPriceParityTests</c> holds the two to each other.
 /// </para>
 /// </remarks>
@@ -76,6 +76,103 @@ public static class StorefrontViewSql
         SELECT variant_id, product_id, slug, sku, title, title_norm, brand_id, brand_name,
                category_id, ancestor_category_ids, attribute_values, primary_image_key, created_at,
                currency, price_minor, price_source, fx_valid_until,
+               setweight(to_tsvector('simple', unaccent(title)), 'A')
+            || setweight(to_tsvector('simple', unaccent(brand_name)), 'B')
+            || setweight(to_tsvector('simple', unaccent(coalesce(
+                   (SELECT string_agg(x.value, ' ') FROM jsonb_each_text(attribute_values) x), ''))), 'C')
+               AS search
+        FROM priced
+        WHERE price_minor >= 1
+        """;
+
+    /// <summary>
+    /// Resolves the USD price once per variant and uses it to price each enabled currency.
+    /// </summary>
+    public const string VariantV2 = VariantUsdEligible + VariantUsdPricing;
+
+    /// <summary>Applies storefront exclusions to source identities before storefront prices are projected.</summary>
+    public const string VariantV3 = VariantUsdEligible + """
+
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM catalog.product_identifiers i
+                  JOIN catalog.storefront_source_exclusions e
+                    ON e.source_domain = i.source_domain AND e.source_id = i.value
+                  WHERE i.product_id = p.id AND i.type = 'SourceId'
+              )
+        """ + VariantUsdPricing;
+
+    private const string VariantUsdEligible = """
+        CREATE MATERIALIZED VIEW catalog.mv_storefront_variant AS
+        WITH RECURSIVE cat_tree AS (
+            SELECT c.id, ARRAY[c.id]::bigint[] AS path_ids
+            FROM catalog.categories c WHERE c.parent_id IS NULL AND c.status = 1
+          UNION ALL
+            SELECT c.id, t.path_ids || c.id
+            FROM catalog.categories c JOIN cat_tree t ON c.parent_id = t.id WHERE c.status = 1
+        ), eligible AS (
+            SELECT v.id AS variant_id, p.id AS product_id, p.slug, v.sku, p.title,
+                   lower(unaccent(p.title)) AS title_norm, b.id AS brand_id,
+                   b.display_name AS brand_name,
+                   p.primary_category_id AS category_id, t.path_ids AS ancestor_category_ids,
+                   v.attribute_values, p.created_at,
+                   (SELECT m.object_key FROM catalog.product_media m
+                     WHERE m.product_id = p.id AND m.usage_rights = 'Allowed'
+                     ORDER BY m.sort_order, m.id LIMIT 1) AS primary_image_key,
+                   vp.id AS variant_price_id, vp.base_amount_minor, vp.base_currency
+            FROM catalog.variants v
+            JOIN catalog.products p ON p.id = v.product_id AND p.status = 'Active'
+            JOIN catalog.brands b ON b.id = p.brand_id AND b.is_active
+            JOIN cat_tree t ON t.id = p.primary_category_id
+            JOIN pricing.variant_prices vp ON vp.variant_id = v.id
+            WHERE v.is_active
+        """;
+
+    private const string VariantUsdPricing = """
+
+        ), usd_prices AS (
+            SELECT e.*,
+                   COALESCE(usd_override.amount_minor,
+                       CASE WHEN e.base_currency = 'USD' THEN e.base_amount_minor
+                            ELSE pricing.round_half_even(e.base_amount_minor * source_rate.rate)
+                       END) AS usd_minor,
+                   source_rate.valid_until AS usd_valid_until
+            FROM eligible e
+            LEFT JOIN pricing.currency_overrides usd_override
+                   ON usd_override.variant_price_id = e.variant_price_id
+                  AND usd_override.currency = 'USD' AND usd_override.price_list = 'default'
+            LEFT JOIN pricing.resolved_fx_rates source_rate
+                   ON source_rate.base = e.base_currency AND source_rate.quote = 'USD'
+                  AND e.base_currency <> 'USD' AND usd_override.amount_minor IS NULL
+                  AND (source_rate.valid_until IS NULL OR source_rate.valid_until >= now())
+        ), priced AS (
+            SELECT usd.*, cur.code AS currency,
+                   CASE WHEN currency_override.amount_minor IS NOT NULL THEN currency_override.amount_minor
+                        WHEN usd.usd_minor < 1 THEN NULL
+                        WHEN cur.code = 'USD' THEN usd.usd_minor
+                        ELSE pricing.round_half_even(usd.usd_minor * target_rate.rate)
+                   END AS price_minor,
+                   CASE WHEN currency_override.amount_minor IS NOT NULL THEN 'Override'
+                        WHEN cur.code = 'USD' AND usd.base_currency = 'USD' THEN 'Base'
+                        ELSE 'Fx'
+                   END AS price_source,
+                   CASE WHEN currency_override.amount_minor IS NULL
+                        THEN LEAST(usd.usd_valid_until, target_rate.valid_until)
+                   END AS fx_valid_until
+            FROM usd_prices usd
+            CROSS JOIN pricing.currencies cur
+            LEFT JOIN pricing.currency_overrides currency_override
+                   ON currency_override.variant_price_id = usd.variant_price_id
+                  AND currency_override.currency = cur.code AND currency_override.price_list = 'default'
+            LEFT JOIN pricing.resolved_fx_rates target_rate
+                   ON target_rate.base = 'USD' AND target_rate.quote = cur.code
+                  AND cur.code <> 'USD'
+                  AND (target_rate.valid_until IS NULL OR target_rate.valid_until >= now())
+            WHERE cur.is_enabled
+        )
+        SELECT variant_id, product_id, slug, sku, title, title_norm, brand_id, brand_name,
+               category_id, ancestor_category_ids, attribute_values, primary_image_key, created_at,
+               currency, price_minor::bigint AS price_minor, price_source, fx_valid_until,
                setweight(to_tsvector('simple', unaccent(title)), 'A')
             || setweight(to_tsvector('simple', unaccent(brand_name)), 'B')
             || setweight(to_tsvector('simple', unaccent(coalesce(

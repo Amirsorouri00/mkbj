@@ -41,6 +41,7 @@ export function SiteHeader({
         </div>
         <div className="site-container header-main">
           <button
+            aria-controls="shop-category-nav"
             aria-expanded={menuOpen}
             aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
             className="icon-button mobile-menu-button"
@@ -65,16 +66,16 @@ export function SiteHeader({
                 <span><small>Welcome</small>Sign in</span>
               </button>
             )}
-            <Link className="header-action cart-action" href="/cart" prefetch={false}>
+            <Link className="header-action cart-action" href={`/cart?currency=${currentCurrency}`} prefetch={false}>
               <ShoppingBag aria-hidden="true" />
               <span><small>Your</small>Cart</span>
             </Link>
           </div>
         </div>
-        <nav aria-label="Shop categories" className={menuOpen ? 'category-nav category-nav--open' : 'category-nav'}>
+        <nav aria-label="Shop categories" className={menuOpen ? 'category-nav category-nav--open' : 'category-nav'} id="shop-category-nav">
           <div className="site-container category-nav__inner">
             <Link className="category-nav__featured" href={`/products?currency=${currentCurrency}`} prefetch={false}>Shop all</Link>
-            {categories.slice(0, 9).map((category) => (
+            {categories.map((category) => (
               <Link href={`/products?currency=${currentCurrency}&categoryId=${encodeURIComponent(category.id)}`} key={category.id} onClick={() => setMenuOpen(false)} prefetch={false}>
                 {category.name}
               </Link>

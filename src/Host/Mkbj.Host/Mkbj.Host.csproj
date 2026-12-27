@@ -24,6 +24,7 @@
   <ItemGroup>
     <Content Update="ModuleAppSetting\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Seeding\Assets\*.jpg" />
+    <EmbeddedResource Include="Seeding\GroceryPackshots\*.webp;Seeding\GroceryPackshots\*.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Presentation.Endpoint\Mkbj.Presentation.Endpoint.csproj" />

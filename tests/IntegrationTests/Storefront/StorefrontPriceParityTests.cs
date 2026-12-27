@@ -3,6 +3,7 @@ using Mkbj.Domain.Common;
 using Mkbj.IntegrationTests.Support;
 using Mkbj.Modules.Catalog.Adapter.Outbound.Storefront;
 using Mkbj.Modules.Pricing.Application.Fx.Ports.Inbound;
+using Mkbj.Modules.Pricing.Application.Fx.Ports.Outbound;
 using Mkbj.Modules.Pricing.Application.Prices.Ports.Inbound;
 using Mkbj.Modules.Pricing.Application.Prices.Ports.Outbound;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,6 +50,43 @@ public sealed class StorefrontPriceParityTests(PostgresFixture fixture)
         await AssertParityAsync(services, variants);
     }
 
+    [Fact]
+    public async Task Usd_Prices_Convert_To_Eur_With_Ecb_When_A_Newer_Demo_Rate_Exists()
+    {
+        var clock = new MutableClock();
+        using var factory = fixture.CreateFactory(
+            configureServices: services => services.AddSingleton<IClock>(clock));
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+
+        var scenario = await StorefrontScenario.CreateAsync(services, Ct);
+        var rates = services.GetRequiredService<IFxRateRepository>();
+        var publishedRate = (await rates.GetLatestPerPairAsync(Ct))
+            .Single(rate => rate.Base == "EUR" && rate.Quote == "USD");
+        publishedRate.Provider.Should().Be("ecb");
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        var legacy = await services.GetRequiredService<IFxRefreshService>().IngestAsync(
+            new FxProviderBatch("seed-demo", DateOnly.FromDateTime(clock.UtcNow.UtcDateTime),
+                [new FxQuote("USD", 2m)]),
+            Ct);
+        Succeeded(legacy);
+        legacy.Value.Should().Be(1);
+
+        await services.GetRequiredService<IStorefrontViewRefresher>().RefreshAllAsync(Ct);
+
+        var quoted = (await services.GetRequiredService<IPriceQuotePort>()
+            .QuoteStorefrontAsync([scenario.P1Red], "EUR", clock.UtcNow, Ct)).Value![scenario.P1Red];
+        var expectedMinor = (long)decimal.Round(2000m / publishedRate.Rate, 0, MidpointRounding.ToEven);
+        var snapshot = quoted.Fx!;
+
+        quoted.ReferenceMinor.Should().Be(expectedMinor);
+        quoted.Source.Should().Be(PriceSource.Fx);
+        snapshot.FxRateId.Should().Be(publishedRate.Id);
+        snapshot.Provenance.Should().Be("ecb");
+        (await ViewPricesAsync(scenario.P1Red, "EUR")).Should().Equal(expectedMinor);
+    }
+
     [Theory]
     // 137.5 rounds to 138 — up, to the even hundred — and 162.5 rounds to 162, down, for the same
     // reason. Postgres' own round() is half-away-from-zero and would give 163 for the second.
@@ -74,7 +112,7 @@ public sealed class StorefrontPriceParityTests(PostgresFixture fixture)
             await services.GetRequiredService<IStorefrontViewRefresher>().RefreshAllAsync(Ct);
 
             var quoted = (await services.GetRequiredService<IPriceQuotePort>()
-                .QuoteAsync([scenario.P2Variant], "USD", DateTimeOffset.UtcNow, Ct))
+                .QuoteStorefrontAsync([scenario.P2Variant], "USD", DateTimeOffset.UtcNow, Ct))
                 .Value![scenario.P2Variant];
 
             quoted.ReferenceMinor.Should().Be(expected);
@@ -88,10 +126,53 @@ public sealed class StorefrontPriceParityTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task Storefront_Converts_From_Displayed_Usd_For_A_Non_Usd_Reference()
+    {
+        using var factory = fixture.CreateFactory();
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var scenario = await StorefrontScenario.CreateAsync(services, Ct);
+        var admin = services.GetRequiredService<IPricingAdminService>();
+        var quotes = services.GetRequiredService<IPriceQuotePort>();
+
+        Succeeded(await admin.SetVariantPriceAsync(scenario.P2Variant, 125, "EUR", scenario.Staff, Ct));
+        Succeeded(await admin.SetFxOverrideAsync("EUR", "USD", 1.1m, null, scenario.Super, Ct));
+        try
+        {
+            Succeeded(await admin.SetFxOverrideAsync("USD", "EUR", 0.91m, null, scenario.Super, Ct));
+            await services.GetRequiredService<IStorefrontViewRefresher>().RefreshAllAsync(Ct);
+
+            var now = DateTimeOffset.UtcNow;
+            var usd = (await quotes.QuoteStorefrontAsync([scenario.P2Variant], "USD", now, Ct))
+                .Value![scenario.P2Variant];
+            var eur = (await quotes.QuoteStorefrontAsync([scenario.P2Variant], "EUR", now, Ct))
+                .Value![scenario.P2Variant];
+            var partner = (await quotes.QuoteAsync([scenario.P2Variant], "EUR", now, Ct))
+                .Value![scenario.P2Variant];
+
+            // 125 × 1.1 = 137.5, rounded to 138 USD cents.
+            // 138 × 0.91 = 125.58, rounded to 126 EUR cents.
+            usd.ReferenceMinor.Should().Be(138);
+            eur.ReferenceMinor.Should().Be(126);
+            eur.Fx!.Base.Should().Be("USD");
+            (await ViewPricesAsync(scenario.P2Variant, "USD")).Should().Equal(138L);
+            (await ViewPricesAsync(scenario.P2Variant, "EUR")).Should().Equal(126L);
+            partner.ReferenceMinor.Should().Be(125);
+            partner.Source.Should().Be(PriceSource.Base);
+        }
+        finally
+        {
+            Succeeded(await admin.ClearFxOverrideAsync("USD", "EUR", scenario.Super, Ct));
+            Succeeded(await admin.ClearFxOverrideAsync("EUR", "USD", scenario.Super, Ct));
+            await services.GetRequiredService<IStorefrontViewRefresher>().RefreshAllAsync(Ct);
+        }
+    }
+
+    [Fact]
     public async Task Stale_Rate_Drops_Converted_Prices_After_Reprojection()
     {
         var clock = new MutableClock();
-        using var factory = fixture.CreateFactory(
+        using var factory = fixture.CreateFactory(new Dictionary<string, string?> { ["Fx:MaxRateAge"] = "3.00:00:00" },
             configureServices: services => services.AddSingleton<IClock>(clock));
         using var scope = factory.Services.CreateScope();
         var services = scope.ServiceProvider;
@@ -103,8 +184,8 @@ public sealed class StorefrontPriceParityTests(PostgresFixture fixture)
         await services.GetRequiredService<IPricingChangeNotifier>().FxChangedAsync(Ct);
         await services.GetRequiredService<IStorefrontViewRefresher>().RefreshAllAsync(Ct);
 
-        (await ViewCurrenciesAsync(scenario.P2Variant)).Should().BeEquivalentTo(["EUR"],
-            "a base-currency row needs no rate; every conversion out of EUR has gone stale");
+        (await ViewCurrenciesAsync(scenario.P2Variant)).Should().BeEmpty(
+            "a non-USD reference needs a usable rate to establish its storefront USD price");
 
         (await ViewCurrenciesAsync(scenario.P1Red)).Should().BeEquivalentTo(["USD", "AED"],
             "AED is pegged to USD, and a peg does not age");
@@ -149,7 +230,7 @@ public sealed class StorefrontPriceParityTests(PostgresFixture fixture)
 
         foreach (var currency in rows.Select(row => row.Currency).Distinct())
         {
-            var quoted = (await quotes.QuoteAsync(variants, currency, DateTimeOffset.UtcNow, Ct)).Value!;
+            var quoted = (await quotes.QuoteStorefrontAsync(variants, currency, DateTimeOffset.UtcNow, Ct)).Value!;
 
             foreach (var row in rows.Where(row => row.Currency == currency))
             {

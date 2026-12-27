@@ -1,6 +1,6 @@
 'use client';
 
-import { ShopAddToCartDocument, type ShopProductQuery } from '@mkbj/api-graphql';
+import { ShopAddToCartDocument, ShopSetCartCurrencyDocument, type ShopProductQuery } from '@mkbj/api-graphql';
 import { Check, ShoppingBag } from 'lucide-react';
 import Link from 'next/link';
 import { useMemo, useState, useTransition } from 'react';
@@ -37,12 +37,15 @@ export function AddToCart({ variants, returnTo }: { variants: ReadonlyArray<Vari
           const token = await auth.getToken();
           if (!token) { setError('Your session ended. Please sign in again.'); return; }
           try {
+            await shopClientRequest(ShopSetCartCurrencyDocument, {
+              input: { currency: selected.price.currency },
+            }, token);
             await shopClientRequest(ShopAddToCartDocument, { input: { variantId, quantity } }, token);
             setMessage('Added to your cart.');
           } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not add this item.'); }
         })} type="button"><ShoppingBag aria-hidden="true" />{pending ? 'Adding…' : 'Add to cart'}</button>
       )}
-      {message && <p className="success-message" role="status"><Check aria-hidden="true" />{message} <Link href="/cart" prefetch={false}>View cart</Link></p>}
+      {message && <p className="success-message" role="status"><Check aria-hidden="true" />{message} <Link href={`/cart?currency=${selected.price.currency}`} prefetch={false}>View cart</Link></p>}
       {error && <p className="field-error" role="alert">{error}</p>}
       <p className="purchase-note">Price and availability are confirmed from live data when added to your cart.</p>
     </div>

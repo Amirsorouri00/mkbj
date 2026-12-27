@@ -15,6 +15,31 @@ namespace Mkbj.Modules.Pricing.Application.Prices.Domain;
 /// </summary>
 public static class PriceResolver
 {
+    private const string Usd = "USD";
+
+    /// <summary>
+    /// Uses the same whole-cent USD amount a shopper sees as the basis for converted prices.
+    /// A price explicitly set for the selected currency still takes precedence.
+    /// </summary>
+    public static PriceQuote? ResolveStorefront(
+        VariantPrice price,
+        string currency,
+        Func<string, string, Result<FxResolution>> resolveRate,
+        out Error? error)
+    {
+        ArgumentNullException.ThrowIfNull(price);
+        ArgumentNullException.ThrowIfNull(resolveRate);
+        var target = Currencies.Domain.Currency.NormalizeCode(currency);
+
+        if (target == Usd || price.FindOverride(target) is not null)
+            return Resolve(price, target, resolveRate, out error);
+
+        var usd = Resolve(price, Usd, resolveRate, out error);
+        return usd is null
+            ? null
+            : Convert(price, usd.ReferenceMinor, Usd, target, resolveRate, out error);
+    }
+
     /// <summary>
     /// The quote, or null with <paramref name="error"/> set.
     /// </summary>
@@ -47,7 +72,19 @@ public static class PriceResolver
             return Quote(price, normalizedCurrency, price.BaseAmountMinor, PriceSource.Base, null);
         }
 
-        var rate = resolveRate(price.BaseCurrency, normalizedCurrency);
+        return Convert(
+            price, price.BaseAmountMinor, price.BaseCurrency, normalizedCurrency, resolveRate, out error);
+    }
+
+    private static PriceQuote? Convert(
+        VariantPrice price,
+        long baseAmountMinor,
+        string baseCurrency,
+        string currency,
+        Func<string, string, Result<FxResolution>> resolveRate,
+        out Error? error)
+    {
+        var rate = resolveRate(baseCurrency, currency);
         if (rate.IsFailure)
         {
             error = rate.Error;
@@ -58,7 +95,7 @@ public static class PriceResolver
         // price someone pays, and half-even keeps a catalogue of thousands of conversions from
         // drifting upward the way half-up would.
         var converted = decimal.Round(
-            price.BaseAmountMinor * rate.Value!.Rate, 0, MidpointRounding.ToEven);
+            baseAmountMinor * rate.Value!.Rate, 0, MidpointRounding.ToEven);
 
         if (converted < 1m)
         {
@@ -68,7 +105,9 @@ public static class PriceResolver
             return null;
         }
 
-        return Quote(price, normalizedCurrency, checked((long)converted), PriceSource.Fx, rate.Value.Snapshot);
+        error = null;
+        return Quote(price, currency, checked((long)converted), PriceSource.Fx, rate.Value.Snapshot)
+            with { ConversionBaseMinor = baseAmountMinor };
     }
 
     private static PriceQuote Quote(
